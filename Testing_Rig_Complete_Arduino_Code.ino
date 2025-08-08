@@ -30,12 +30,16 @@ float target_gradient = 0;
 
 float temp_gradient = 0.0;
 float PID_error = 0;
+float previous_error = 0;
 float PID_value = 0;
 
+float Time, last_time, elapsed_time;
+
 //PID constants
-float kp = 200; //proportional
-float ki = 1;   //integral
-float PID_p = 0;  float PID_i = 0;
+float kp = 2200; //proportional
+float ki = 10;   //integral
+float kd = 4000; //derivative
+float PID_p = 0;  float PID_i = 0; float PID_d = 0;
 
 //Define the two temperatures
 float hotplate_temp; 
@@ -100,22 +104,31 @@ void loop() {
 
     //Calculate the PID constants
     PID_p = kp * PID_error;
-    if (0 < PID_error < 0.5) {  //We only include the I component when the error is small
-      PID_i = PID_i + (ki * PID_error);
-    }
-    else {
-      PID_i = 0;
+
+
+    last_time = Time;
+    Time = millis();
+    elapsed_time = (Time - last_time) / 1000;
+    
+    if (abs(PID_error) < 1){
+      PID_i = PID_i + (ki * PID_error * elapsed_time);
+      PID_d = kd*((PID_error - previous_error)/elapsed_time);
     }
 
-    PID_value = PID_p + PID_i;
+    
+
+    PID_value = PID_p + PID_i + PID_d;
 
     PID_value = constrain(PID_value, 0, 255);
     analogWrite(heater_pwm_pin, PID_value);
 
+    previous_error = PID_error;
+    
     // Troubleshooting:
     //Serial.print(PID_value); Serial.print(", ");
-    //Serial.print(PID_i); Serial.print(", "); 
     //Serial.print(PID_p); Serial.print(", "); 
+    //Serial.print(PID_i); Serial.print(", "); 
+    //Serial.print(PID_d); Serial.print(", "); 
     //Serial.println(temp_gradient);
   }
   
