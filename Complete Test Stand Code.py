@@ -5,7 +5,7 @@ import serial
 import pyvisa
 import os 
 import csv 
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 import threading
 import sys
 import math
@@ -13,13 +13,14 @@ import math
 ############################## User defined parameters ################################# 
 
 #COM port for the arduino
-com_port = "COM5"
+com_port = "COM50"
 
 #How long should the test last? (in minutes)
-test_time_min = 1
+test_time_min = 20
+
 
 #How many samples per second?
-sampling_rate = 2 #MAX 5 SAMPLES/SECOND
+sampling_rate = 1 #MAX 5 SAMPLES/SECOND
 
 sampling_time = 1/sampling_rate #Sampling time is used later
 
@@ -97,7 +98,18 @@ def configure_voltage_source(applied_voltage):
     multimeter.write(":SOUR:VOLT:LEV "+ str(applied_voltage)) 
     multimeter.write(":SENS:VOLT:RANG:AUTO ON") 
 
+
+def configure_current_source(applied_current):
+    multimeter.write("*CLS")                # Clear status / errors
+    multimeter.write("*RST")                # Reset
+
+    multimeter.write(":SENS:FUNC 'VOLT'")  # We also want to sense voltage
+    multimeter.write(":SENS:VOLT:PROT 10") # Set the compliance range of the current to 10V
+    multimeter.write(":FORM:ELEM VOLT")
     
+    multimeter.write(":SOUR:FUNC CURR")       # We plan to source current this time
+    multimeter.write(":SOUR:CURR:LEV "+ str(applied_current)) 
+    multimeter.write(":SENS:CURR:RANG:AUTO ON") 
 
 
 def read_voltage():
@@ -176,7 +188,7 @@ time.sleep(2) # Give the arduino time to reset
 print("=======================")
 
 check2 = 'NO'
-testing_mode = 'NO'
+testing_mode = "NO"
 
 while testing_mode != 'EH' and testing_mode != 'TR':
     testing_mode = input("Are you testing Energy Harvesting (EH) or Thermoregulation (TR)? ").strip().upper()
@@ -210,16 +222,29 @@ while testing_mode != 'EH' and testing_mode != 'TR':
 
         ######## Set desired power output sourcemeter ########
         print("=======================")
-        power_applied = float(input("What power would you like to apply to the TED? (Watts): "))
-        input("Unplug any load, Flip switch to 'Closed (V)', and press any key to continue ")
-        ted_resistance = read_resistance()
-        print("The TED resistance is: " + str(ted_resistance) + " Ohms")
-        applied_voltage = round(math.sqrt(power_applied * ted_resistance),4)
-        print("For a power of " + str(power_applied) + " Watts, Sourcemeter will apply a voltage of: "+ str(applied_voltage) + " V")
-        input("Press return to continue.")
+        TR_mode = input("Would you like to apply a constant current (CUR), a constant voltage (VOL), or a constant power (POW) to the TED? ").strip().upper()
+        while TR_mode != 'CUR' and TR_mode != 'POW' and TR_mode != 'VOL':
+            print("'"+TR_mode+"' is not a valid response. Please enter 'CUR' or 'POW' or 'VOL'")
+            TR_mode = input("Would you like to apply a constant current (CUR), a constant voltage (VOL), or a constant power (POW) to the TED? ").strip().upper()
 
-        configure_voltage_source(applied_voltage)
+        if TR_mode == 'POW':
+            power_applied = float(input("What power would you like to apply to the TED? (Watts): "))
+            input("Unplug any load, Flip switch to 'Closed (V)', and press any key to continue ")
+            ted_resistance = read_resistance()
+            print("The TED resistance is: " + str(ted_resistance) + " Ohms")
+            applied_voltage = round(math.sqrt(power_applied * ted_resistance),4)
+            print("For a power of approximately " + str(power_applied) + " Watts, Sourcemeter will apply a constant voltage of: "+ str(applied_voltage) + " V")
+            input("Press return to continue.")
 
+            configure_voltage_source(applied_voltage)
+        
+        elif TR_mode == 'VOL':
+            applied_voltage = float(input("What voltage would you like to apply to te TED? (Volts)"))
+            configure_voltage_source(applied_voltage)
+
+        elif TR_mode == 'CUR':
+            applied_current = float(input("What current would you like to apply to the TED? (Amps): "))
+            configure_current_source(applied_current)
 
     else:
         print("'"+testing_mode+"' is not a valid resoponse, please input either 'EH' or 'TR' ")
@@ -256,12 +281,12 @@ def write_to_csv(filename, mode, rows):
 mode = 'w'
 if testing_mode == 'EH':
     if EH_mode == 'POW':
-        fields = ['Time [s]', 'Hot Temperature [C]', 'Cold Temperature [C]', 'Temp Gradient [C]', 'Voltage [V]', 'Resistance [Ohms]', 'Output Power [W]']  
+        fields = ['Time [s]', 'Hot Temp [C]', 'Cold Temp [C]', 'Temp Gradient [C]', 'Voltage [V]', 'Resistance [Ohm]', 'Output Power [W]']  
     elif EH_mode == 'VOC':
-        fields = ['Time [s]', 'Hot Temperature [C]', 'Cold Temperature [C]', 'Temp Gradient [C]', 'Open Circuit Voltage [V]']  
+        fields = ['Time [s]', 'Hot Temp [C]', 'Cold Temp [C]', 'Temp Gradient [C]', 'Open Circuit Voltage [V]']  
 
 elif testing_mode == 'TR':
-    fields = ['Time [s]', 'Hot Temperature [C]', 'Cold Temperature [C]', 'Temp Gradient [C]', 'Applied Voltage [V]', 'Current [A]', 'TED Resistance [R]', 'Input Power [W]'] 
+    fields = ['Time [s]', 'Hot Temp [C]', 'Cold Temp [C]', 'Temp Gradient [C]', 'Voltage [V]', 'Current [A]', 'TED Resistance [Ohm]', 'Input Power [W]'] 
 
 with open(filename, 'w', newline='') as csvfile: 
     # creating a csv writer object  
@@ -275,6 +300,7 @@ hot_temp, cold_temp, temperature_gradient = read_temperature() #read temperature
 
 success_count = 0
 # The system will only proceed if it can maintain a constant temp gradient for 15 seconds
+
 while success_count < 3:
     hot_temp, cold_temp, temperature_gradient = read_temperature() #read temperature from arduino
     print("Temperature gradient: " + str(temperature_gradient) + " C")
@@ -285,31 +311,36 @@ while success_count < 3:
         success_count = 0
 
     time.sleep(3)
+
+    #If you want to bypass the waiting period, uncomment the following line:
+    #success_count = 3
+
 print("Ready for testing!")
 
 ############################## Conducting the actual test ################################# 
 print("=======================")
 #Make sure that the switch is correct for EH mode
 
+input("Flip switch to 'Closed (V)', press any key to begin testing")
+print("Testing in progress...")
 
 t = time.time()
 endtime = t + 60 * test_time_min
 
 send_mode(testing_mode) # Let the arduino know which mode it should be in
 
-input("Flip switch to 'Closed (V)', press any key to begin testing")
-print("Testing in progress...")
-
 multimeter.write(":OUTP ON")    
+last_time = time.time() - t
 
 try:
     mode = 'a'
 
     while (time.time() < endtime):
 
-        ti = round(time.time() - t ,4) #Round the time to 4 decimals
+        ti = time.time() - t #get the current time
         
-        if ti % sampling_time < 0.01: #If the time is right...
+        if sampling_time - (ti - last_time) < 0.00001: #If the time is right...
+            
             ######## Read from arduino ######
             hot_temp, cold_temp, temperature_gradient = read_temperature()
             
@@ -317,17 +348,29 @@ try:
             if testing_mode == 'EH':
                 voltage = read_voltage()
                 if EH_mode == 'POW':
-                    power_generated = round((voltage * voltage) / load_resistance)
-                    rows = [[ti, hot_temp, cold_temp, temperature_gradient, voltage, load_resistance, power_generated]]
+                    power_generated = (voltage * voltage) / load_resistance
+                    rows = [[round(ti,4), hot_temp, cold_temp, temperature_gradient, voltage, load_resistance, power_generated]]
                 elif EH_mode == 'VOC':
-                    rows = [[ti, hot_temp, cold_temp, temperature_gradient, voltage]]
+                    rows = [[round(ti,4), hot_temp, cold_temp, temperature_gradient, voltage]]
 
             elif testing_mode == 'TR':
-                current = read_current()
-                ted_resistance = round(applied_voltage / current,3)
-                rows = [[ti, hot_temp, cold_temp, temperature_gradient, applied_voltage, current, ted_resistance, power_applied]]
+                if TR_mode == 'POW' or TR_mode == 'VOL':
+                    current = read_current()
+                    ted_resistance = round(applied_voltage / current,3)
+                    actual_power_applied = round(applied_voltage * current,3)
+                    rows = [[round(ti,4), hot_temp, cold_temp, temperature_gradient, applied_voltage, current, ted_resistance, actual_power_applied]]
+
+                elif TR_mode == 'CUR':
+                    voltage = read_voltage()
+                    ted_resistance = round(voltage / applied_current,3)
+                    actual_power_applied = round(voltage * applied_current,3)
+                    rows = [[round(ti,4), hot_temp, cold_temp, temperature_gradient, voltage, applied_current, ted_resistance, actual_power_applied]]
+
                     
             write_to_csv(filename, mode, rows)
+            print(rows)
+
+            last_time = round(ti,1)
         
         
 
